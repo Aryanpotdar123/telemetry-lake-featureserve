@@ -1,0 +1,8 @@
+# CI dependencies for telemetry-lake-featureserve
+# Also useful locally for serving and NASA extras.
+fastapi
+uvicorn
+httpx
+pydantic
+numpy
+scipy

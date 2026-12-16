@@ -1,5 +1,7 @@
 # TelemetryLake + FeatureServe
 
+[![CI](https://github.com/Aryanpotdar123/telemetry-lake-featureserve/actions/workflows/ci.yml/badge.svg)](https://github.com/Aryanpotdar123/telemetry-lake-featureserve/actions/workflows/ci.yml)
+
 End-to-end MLOps pipeline for battery telemetry: simulate -> ingest -> feature engineering -> feature store -> training -> serving -> load/failure testing. Built as a portfolio project for data/ML engineering roles in the autonomous-systems battery telemetry domain.
 
 ## Architecture
