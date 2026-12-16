@@ -60,15 +60,20 @@ class TestStreamingUnit(unittest.TestCase):
 KAFKA_BOOTSTRAP = os.environ.get("KAFKA_BOOTSTRAP", "")
 
 
-def _make_record(device_id="dev-001", timestamp=1700000000.0, metric="temperature",
-                 value=42.5, unit="celsius"):
-    """Build a minimal valid telemetry record dict."""
+def _make_record(device_id="dev-001", timestamp="2024-01-01T00:00:00+00:00", value=0.95):
+    """Build a valid TelemetryRecord dict (schemas.TelemetryRecord field set)."""
     return {
+        "event_id": f"evt-{device_id}-{value}",
         "device_id": device_id,
         "timestamp": timestamp,
-        "metric": metric,
-        "value": value,
-        "unit": unit,
+        "cycle_index": 1,
+        "voltage_v": 3.7,
+        "current_a": -1.0,
+        "temperature_c": 25.0,
+        "state_of_charge": 0.9,
+        "state_of_health": value,
+        "anomaly": None,
+        "quality": "GOOD",
     }
 
 
