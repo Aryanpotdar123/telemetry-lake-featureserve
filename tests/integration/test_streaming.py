@@ -61,7 +61,12 @@ KAFKA_BOOTSTRAP = os.environ.get("KAFKA_BOOTSTRAP", "")
 
 
 def _make_record(device_id="dev-001", timestamp="2024-01-01T00:00:00+00:00", value=0.95):
-    """Build a valid TelemetryRecord dict (schemas.TelemetryRecord field set)."""
+    """Build a valid TelemetryRecord dict (schemas.TelemetryRecord field set).
+
+    ``value`` keeps event_ids unique across test records; it is mapped into
+    a valid SOH range (0, 1] so schema validation passes for any numeric input.
+    """
+    soh = round(0.99 - (abs(value) % 100) * 0.001, 4)
     return {
         "event_id": f"evt-{device_id}-{value}",
         "device_id": device_id,
@@ -71,7 +76,7 @@ def _make_record(device_id="dev-001", timestamp="2024-01-01T00:00:00+00:00", val
         "current_a": -1.0,
         "temperature_c": 25.0,
         "state_of_charge": 0.9,
-        "state_of_health": value,
+        "state_of_health": soh,
         "anomaly": None,
         "quality": "GOOD",
     }
