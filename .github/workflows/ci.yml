@@ -72,6 +72,7 @@ jobs:
       - name: Run streaming integration tests
         env:
           KAFKA_BOOTSTRAP: localhost:9092
+          STREAMING_DEBUG: "1"
         # Unit tests (incl. lazy-import) run in the test job; here run only
         # the broker-backed class to avoid sys.modules ordering interference.
         run: PYTHONPATH=src python -m unittest tests.integration.test_streaming.TestStreamingIntegration -v

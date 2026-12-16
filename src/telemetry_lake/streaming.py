@@ -184,6 +184,7 @@ class StreamConsumer:
 
         try:
             self._consumer.subscribe([topic])
+            poll_count = 0
             while True:
                 if max_records is not None and consumed_ok >= max_records:
                     break
@@ -191,6 +192,15 @@ class StreamConsumer:
                 if time.time() - start_time > hard_max_s:
                     break
                 records = self._consumer.poll(timeout_ms=1000)
+                poll_count += 1
+                if os.environ.get("STREAMING_DEBUG"):
+                    n_msgs = sum(len(v) for v in records.values()) if records else 0
+                    print(
+                        f"[streaming-debug] poll={poll_count} msgs={n_msgs} "
+                        f"consumed_ok={consumed_ok} quarantined={quarantined} "
+                        f"elapsed={time.time() - start_time:.1f}s",
+                        flush=True,
+                    )
                 if not records:
                     # Only allow the empty-poll timeout exit AFTER we have
                     # seen at least one record.  During group join / rebalance
@@ -227,8 +237,8 @@ class StreamConsumer:
                             )
                             continue
                         try:
-                            TelemetryRecord.from_dict(record_dict)
-                            batch.append(record_dict)
+                            validated = TelemetryRecord.from_dict(record_dict)
+                            batch.append(validated)
                             consumed_ok += 1
                         except Exception as exc:
                             quarantined += 1
