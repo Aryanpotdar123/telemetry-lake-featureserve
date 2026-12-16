@@ -73,17 +73,19 @@ Options:
 - **State of Health (SOH)** is computed as `capacity_ah / 2.0` (nominal capacity). This assumes the NASA-reported discharge capacity is accurate and the nominal capacity is exactly 2.0 Ah.
 - These derived values are useful for feature engineering and ML pipelines but should not be treated as ground-truth measurements without validation against the specific use case.
 
-### Measured Results (NASA B0005 + B0006, 2026-12-16)
+### Measured Results (NASA B0005-B0018, 2026-12-16)
 
 | Metric | Value |
 |---|---|
-| Raw records ingested (both batteries) | 100,570 (0 quarantined, 0 duplicates) |
-| Windowed feature rows (window 20, stride 10) | 10,054 (train 6,032 / val 2,010 / test 2,012) |
+| Raw records ingested (4 batteries) | 185,746 (0 quarantined, 0 duplicates) |
+| Windowed feature rows (window 20, stride 10) | 18,566 (train 11,139 / val 3,713 / test 3,714) |
 | Leakage violations / parity errors | 0 / 0 |
-| SOH prediction (ridge, λ=10) | test RMSE **0.0762**, val RMSE 0.0833 |
-| SOC prediction (ridge, λ=10) | test RMSE 0.2032, val RMSE 0.1099 |
+| SOH prediction (ridge, λ=10) | test RMSE **0.0813**, val RMSE 0.0760 |
+| SOC prediction (ridge, λ=10) | test RMSE 0.2032 (2-battery run) |
+| SOH prediction (LSTM seq-len 12, hidden 32) | test RMSE 0.3456 — ridge wins at 4-entity data scale (documented, tracked in the same experiment store) |
+| Streaming (Redpanda/Kafka API) | produce → consume → idempotent SQLite write verified in CI against a live broker |
 
-Observed aging over the test campaign: B0005 SOH faded 0.93 → 0.66 and B0006 1.00 → 0.59 (capacity / 2.0 Ah nominal), matching the published aging trends for these cells.
+Observed aging over the test campaign (capacity / 2.0 Ah nominal), matching published trends: B0005 0.93 → 0.66, B0006 1.00 → 0.59, B0007 0.95 → 0.72, B0018 0.93 → 0.67.
 
 ### Project Structure (NASA Adapter)
 
@@ -292,17 +294,17 @@ PYTHONPATH=src python -m telemetry_lake.loadtest \
 **Current limitations (stated honestly):**
 
 - Model quality is illustrative only. Trained on 9 windowed rows from a 60-record synthetic simulation (test RMSE 0.169, negative R^2 on n=3). This demonstrates the pipeline mechanics, not production-grade predictive performance.
-- ~~NASA Li-ion dataset download not implemented.~~ Done: adapter ingested 100,570 real records from batteries B0005+B0006 (see "Measured Results" above). Batteries B0007/B0018 not yet processed.
-- Synthetic-simulation baseline remains in the repo history for comparison; real-data results supersede the toy metrics.
-- Docker services (Redpanda/Spark/MinIO/Airflow) from the original plan not run locally. No Docker on the build machine. The local SQLite/JSONL path stands in for them with identical engineering semantics.
+- ~~NASA Li-ion dataset download not implemented.~~ Done: adapter ingested 185,746 real records from batteries B0005-B0018 (see "Measured Results" above).
+- ~~Docker services (Redpanda/Spark/MinIO/Airflow) from the original plan not run locally.~~ Redpanda streaming path done and verified in CI (GitHub Actions runs the broker integration tests against a live single-node Redpanda). Spark/MinIO/Airflow remain unimplemented. No Docker on the original build machine — the local SQLite/JSONL path stands in with identical engineering semantics.
 - Single-process serving. No horizontal scaling, no load balancer, no distributed inference.
 
 **Roadmap:**
 
-- ~~Real NASA Li-ion battery dataset integration~~ (B0005/B0006 done)
-- Docker-ized Kafka/Spark/MinIO/Airflow path matching the original implementation plan
-- CI workflow (GitHub Actions: lint, test, e2e, artifact validation)
-- Temporal deep model (LSTM or temporal convolutional network) replacing closed-form ridge
+- ~~Real NASA Li-ion battery dataset integration~~ (B0005-B0018 done)
+- ~~Docker-ized Kafka path~~ (Redpanda done, CI-verified; Spark/MinIO/Airflow open)
+- ~~CI workflow~~ (GitHub Actions: compile, 130 tests, live-broker streaming integration)
+- ~~Temporal deep model (LSTM)~~ — implemented and honestly compared: ridge outperforms it at 4-entity data scale
+- Cloud deployment (Dockerfile + fly.toml/render.yaml ready; needs a maintainer account — see Deployment)
 - Multi-process serving with worker pool
 
 ## Attribution

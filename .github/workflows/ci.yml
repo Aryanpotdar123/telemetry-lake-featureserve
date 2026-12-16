@@ -40,39 +40,9 @@ jobs:
       - name: Wait for Redpanda ready
         run: |
           timeout 60 bash -c 'until curl -sf http://localhost:9644/v1/status/ready; do sleep 2; done'
-      - name: Debug broker connectivity
-        env:
-          KAFKA_BOOTSTRAP: localhost:9092
-        run: |
-          PYTHONPATH=src python - <<'PYEOF'
-          import logging, time, json, tempfile, os
-          logging.basicConfig(level=logging.DEBUG, format="%(levelname)s %(name)s %(message)s")
-          for name in ["kafka", "kafka.consumer", "kafka.coordinator", "kafka.protocol"]:
-              logging.getLogger(name).setLevel(logging.WARNING)
-          from telemetry_lake.streaming import create_topic, StreamProducer, StreamConsumer
-          topic = f"debug-{int(time.time())}"
-          print("creating topic", topic)
-          create_topic(os.environ["KAFKA_BOOTSTRAP"], topic)
-          time.sleep(1)
-          p = StreamProducer(bootstrap=os.environ["KAFKA_BOOTSTRAP"])
-          rec = {"event_id": "dbg-1", "device_id": "dbg", "timestamp": "2024-01-01T00:00:00+00:00",
-                 "cycle_index": 1, "voltage_v": 3.7, "current_a": -1.0, "temperature_c": 25.0,
-                 "state_of_charge": 0.9, "state_of_health": 0.95, "anomaly": None, "quality": "GOOD"}
-          with tempfile.NamedTemporaryFile(mode="w", suffix=".jsonl", delete=False) as f:
-              f.write(json.dumps(rec) + "\n")
-              path = f.name
-          n = p.publish_jsonl(path, topic, "debug")
-          print("produced:", n)
-          p.close()
-          c = StreamConsumer(bootstrap=os.environ["KAFKA_BOOTSTRAP"], group_id=f"debug-{int(time.time())}")
-          stats = c.consume_to_sink(topic=topic, db_path="/tmp/debug.db", timeout_s=20)
-          print("STATS:", stats)
-          c.close()
-          PYEOF
       - name: Run streaming integration tests
         env:
           KAFKA_BOOTSTRAP: localhost:9092
-          STREAMING_DEBUG: "1"
         # Unit tests (incl. lazy-import) run in the test job; here run only
         # the broker-backed class to avoid sys.modules ordering interference.
         run: PYTHONPATH=src python -m unittest tests.integration.test_streaming.TestStreamingIntegration -v
