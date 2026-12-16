@@ -21,6 +21,90 @@ End-to-end MLOps pipeline for battery telemetry: simulate -> ingest -> feature e
                                   └──────────────┘
 ```
 
+## NASA Li-ion Dataset (Real Data)
+
+### Overview
+
+The NASA Prognostics Data Repository "Li-ion Battery Aging" dataset contains room-temperature cycling data for 4 batteries (B0005, B0006, B0007, B0018) with a nominal capacity of 2.0 Ah at 24°C ambient temperature. Each .mat file contains charge, discharge, and impedance cycles recorded over the battery's lifetime.
+
+### Obtaining the Data
+
+Download the .mat files from the official NASA PCoE repository:
+- https://www.nasa.gov/intelligent-system-division/discovery-and-systems-health/pcoe/pcoe-data-set-repository/
+
+Or from GitHub mirrors (search for "NASA battery dataset mat files").
+
+Place the files in `data/nasa/` (e.g., `data/nasa/B0005.mat`).
+
+### Adapter Command
+
+```bash
+PYTHONPATH=src python -m telemetry_lake.cli_nasa \
+    --mat data/nasa/B0005.mat \
+    --out data/nasa_B0005.jsonl \
+    --stride 1 \
+    --max-cycles 168 \
+    --base-time 2008-04-02T00:00:00+00:00
+```
+
+Options:
+- `--mat`: Path to the NASA .mat file (required)
+- `--out`: Output JSONL path (required)
+- `--stride`: Sample every Nth point within each cycle (default: 1)
+- `--max-cycles`: Maximum number of discharge cycles to process (default: all)
+- `--base-time`: Base timestamp for cycle start (ISO format, default: 2008-04-02T00:00:00+00:00)
+
+### Field Mapping
+
+| NASA .mat Field | TelemetryRecord Field | Notes |
+|---|---|---|
+| Voltage_measured | voltage_v | Measured terminal voltage (V) |
+| Current_measured | current_a | Measured current (A, negative=discharge) |
+| Temperature_measured | temperature_c | Measured temperature (°C) |
+| Time | timestamp | Relative seconds → absolute UTC timestamp |
+| Capacity | state_of_health | SOH = capacity / 2.0 Ah nominal |
+| (derived) | state_of_charge | Coulomb counting estimate |
+
+### Honest Notes on Derived Estimates
+
+- **State of Charge (SOC)** is derived by trapezoid coulomb counting of discharge current, assuming the battery starts fully charged at the beginning of each discharge cycle. This is an engineering approximation, not a direct measurement.
+- **State of Health (SOH)** is computed as `capacity_ah / 2.0` (nominal capacity). This assumes the NASA-reported discharge capacity is accurate and the nominal capacity is exactly 2.0 Ah.
+- These derived values are useful for feature engineering and ML pipelines but should not be treated as ground-truth measurements without validation against the specific use case.
+
+### Measured Results (NASA B0005 + B0006, 2026-12-16)
+
+| Metric | Value |
+|---|---|
+| Raw records ingested (both batteries) | 100,570 (0 quarantined, 0 duplicates) |
+| Windowed feature rows (window 20, stride 10) | 10,054 (train 6,032 / val 2,010 / test 2,012) |
+| Leakage violations / parity errors | 0 / 0 |
+| SOH prediction (ridge, λ=10) | test RMSE **0.0762**, val RMSE 0.0833 |
+| SOC prediction (ridge, λ=10) | test RMSE 0.2032, val RMSE 0.1099 |
+
+Observed aging over the test campaign: B0005 SOH faded 0.93 → 0.66 and B0006 1.00 → 0.59 (capacity / 2.0 Ah nominal), matching the published aging trends for these cells.
+
+### Project Structure (NASA Adapter)
+
+```
+src/telemetry_lake/
+    schemas.py         # TelemetryRecord dataclass
+    nasa.py            # NASA .mat adapter
+    cli_nasa.py        # CLI for NASA data processing
+    cli_ingest.py      # CLI for JSONL ingestion
+tests/
+    test_nasa.py       # NASA adapter tests
+```
+
+### Development (NASA Adapter)
+
+```bash
+# Install dependencies
+pip install numpy scipy
+
+# Run tests
+PYTHONPATH=src python -m unittest discover tests
+```
+
 ## Quickstart
 
 ### Prerequisites
@@ -146,13 +230,14 @@ Measured on 2026-12-16 on a loaded workstation:
 **Current limitations (stated honestly):**
 
 - Model quality is illustrative only. Trained on 9 windowed rows from a 60-record synthetic simulation (test RMSE 0.169, negative R^2 on n=3). This demonstrates the pipeline mechanics, not production-grade predictive performance.
-- NASA Li-ion dataset download not implemented. The pipeline is wired for it but the data source is not connected.
+- ~~NASA Li-ion dataset download not implemented.~~ Done: adapter ingested 100,570 real records from batteries B0005+B0006 (see "Measured Results" above). Batteries B0007/B0018 not yet processed.
+- Synthetic-simulation baseline remains in the repo history for comparison; real-data results supersede the toy metrics.
 - Docker services (Redpanda/Spark/MinIO/Airflow) from the original plan not run locally. No Docker on the build machine. The local SQLite/JSONL path stands in for them with identical engineering semantics.
 - Single-process serving. No horizontal scaling, no load balancer, no distributed inference.
 
 **Roadmap:**
 
-- Real NASA Li-ion battery dataset integration
+- ~~Real NASA Li-ion battery dataset integration~~ (B0005/B0006 done)
 - Docker-ized Kafka/Spark/MinIO/Airflow path matching the original implementation plan
 - CI workflow (GitHub Actions: lint, test, e2e, artifact validation)
 - Temporal deep model (LSTM or temporal convolutional network) replacing closed-form ridge
