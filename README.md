@@ -211,6 +211,66 @@ Measured on 2026-12-16 on a loaded workstation:
 | Dead-server load test | 20/20 errors counted, error_rate 1.0, no crash |
 | Corrupt artifact handling | ModelArtifactError raised correctly |
 
+## Deployment
+
+### Docker (local)
+
+Build the image and run with a trained model artifact mounted read-only:
+
+```bash
+docker build -t telemetry-lake .
+docker run -p 8000:8000 \
+  -v $(pwd)/runs/exp001:/models:ro \
+  -e PORT=8000 \
+  telemetry-lake
+```
+
+The container expects the model artifact at `/models/model.json`. Mount the directory containing your `model.json` (produced by `cli_train` or `cli_train_temporal`) into `/models`.
+
+### Cloud Deployment Options
+
+**Honest note:** No live deployment has been performed from this repository yet. No public URL exists. Both options below require the maintainer to create an account and authenticate with the respective platform.
+
+**Fly.io** — one-command deploy using the Dockerfile. Requires a `fly.toml` with `internal_port = 8000`:
+
+```toml
+app = "telemetry-lake"
+[build]
+  dockerfile = "Dockerfile"
+[http_service]
+  internal_port = 8000
+  force_https = true
+  auto_stop_machines = true
+  auto_start_machines = true
+  min_machines_running = 0
+```
+
+Run `fly launch` (first time) or `fly deploy` to push. You will need a Fly.io account (`fly auth signup`).
+
+**Render** — use a `render.yaml` with Docker runtime. Free-tier instances sleep after inactivity:
+
+```yaml
+services:
+  - type: web
+    name: telemetry-lake
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    port: 8000
+    plan: free
+```
+
+Connect the repo in the Render dashboard or use `render.yaml` with the Render CLI. You will need a Render account.
+
+### Load-Test a Deployed Instance
+
+```bash
+PYTHONPATH=src python -m telemetry_lake.loadtest \
+  --url https://<host>/predict \
+  --payload-file payload.json \
+  --requests 500 \
+  --workers 20
+```
+
 ## Design Decisions
 
 **Idempotency via natural keys.** Ingest uses event_id as a natural key. Duplicate records are rejected at the SQLite level. Re-running ingestion on the same input file produces a sha256 checkpoint no-op — zero writes, zero side effects.

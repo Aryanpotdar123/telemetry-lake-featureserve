@@ -1,0 +1,4 @@
+# Serving runtime dependencies (CI uses requirements-ci.txt)
+fastapi
+uvicorn
+pydantic
