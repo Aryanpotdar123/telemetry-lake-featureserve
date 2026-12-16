@@ -116,6 +116,30 @@ class StreamProducer:
         self._producer.close()
 
 
+class _IdentityDeserializer:
+    """Minimal deserializer that passes raw bytes through unchanged.
+
+    kafka-python 3.0.13+ emits a DeprecationWarning when *value_deserializer*
+    is a plain callable, and may silently drop records.  Providing an object
+    that subclasses ``kafka.serializer.Deserializer`` (when available) avoids
+    both the warning and any silent-dropping behaviour.
+    """
+
+    def __init__(self):
+        # Try to inherit from the real base class so that isinstance checks
+        # inside kafka-python are satisfied.
+        try:
+            from kafka.serializer import Deserializer as _BaseDeserializer
+            # Dynamically make this instance also inherit from the base.
+            self.__class__.__bases__ = (_BaseDeserializer,)
+        except (ImportError, AttributeError, TypeError):
+            pass  # duck-typing is sufficient for older kafka-python
+
+    def __call__(self, serialized_message_value: bytes):
+        """Return the raw bytes unchanged."""
+        return serialized_message_value
+
+
 class StreamConsumer:
     """Wraps kafka.KafkaConsumer for consuming telemetry into SQLiteSink."""
 
@@ -129,7 +153,7 @@ class StreamConsumer:
                 bootstrap_servers=bootstrap,
                 enable_auto_commit=True,
                 auto_offset_reset="earliest",
-                value_deserializer=lambda v: v,
+                value_deserializer=_IdentityDeserializer(),
             )
         except Exception as exc:
             raise StreamingError(
@@ -153,19 +177,29 @@ class StreamConsumer:
         quarantined = 0
         duplicates = 0
         batch: list = []
-        last_message_time = time.time()
+        any_record_seen = False
+        start_time = time.time()
+        # Hard safety-net: never loop longer than 120 s regardless of activity.
+        hard_max_s = 120.0
 
         try:
             self._consumer.subscribe([topic])
             while True:
                 if max_records is not None and consumed_ok >= max_records:
                     break
+                # Hard safety-net timeout
+                if time.time() - start_time > hard_max_s:
+                    break
                 records = self._consumer.poll(timeout_ms=1000)
                 if not records:
-                    if time.time() - last_message_time > timeout_s:
+                    # Only allow the empty-poll timeout exit AFTER we have
+                    # seen at least one record.  During group join / rebalance
+                    # the first several polls return empty; exiting on those
+                    # would mean consumed_ok == 0.
+                    if any_record_seen and time.time() - start_time > timeout_s:
                         break
                     continue
-                last_message_time = time.time()
+                any_record_seen = True
                 for _tp, messages in records.items():
                     for msg in messages:
                         if max_records is not None and consumed_ok >= max_records:
