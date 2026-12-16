@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "telemetry-lake-featureserve"
+version = "0.1.0"
+description = "Battery telemetry simulation, data lake, and feature serving"
+requires-python = ">=3.11"
+license = {text = "MIT"}
+
+[project.scripts]
+telemetry-sim = "telemetry_lake.cli:main"
+
+[project.optional-dependencies]
+dev = ["pytest>=7.0", "ruff>=0.4", "mypy>=1.8"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+[tool.mypy]
+python_version = "3.11"
+strict = true

@@ -1,0 +1,847 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TelemetryLake + FeatureServe — Implementation Plan</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --ink: #1a1a2e;
+  --accent: #16537e;
+  --accent2: #0e7c5a;
+  --accent3: #b44b2a;
+  --bg: #ffffff;
+  --bg-light: #f4f6f8;
+  --bg-accent: #eaf0f6;
+  --border: #c5cdd6;
+  --page-max: 210mm;
+}
+
+@page {
+  size: A4;
+  margin: 20mm 18mm 22mm 18mm;
+}
+
+html { font-size: 15px; }
+body {
+  font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+  line-height: 1.55;
+  max-width: var(--page-max);
+  margin: 0 auto;
+  padding: 24px;
+}
+
+/* ── Cover ── */
+.cover {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 85vh;
+  text-align: center;
+  border-bottom: 4px solid var(--accent);
+  page-break-after: always;
+}
+.cover h1 {
+  font-size: 2.4rem;
+  letter-spacing: 0.02em;
+  color: var(--accent);
+  margin-bottom: 0.3em;
+}
+.cover .subtitle {
+  font-size: 1.15rem;
+  color: #444;
+  max-width: 600px;
+}
+.cover .meta {
+  margin-top: 2.5em;
+  font-size: 0.92rem;
+  color: #666;
+}
+.cover .meta strong { color: var(--ink); }
+
+/* ── Headings ── */
+h2 {
+  font-size: 1.35rem;
+  color: var(--accent);
+  border-bottom: 2px solid var(--accent);
+  padding-bottom: 4px;
+  margin: 1.6em 0 0.6em 0;
+}
+h3 {
+  font-size: 1.08rem;
+  color: var(--accent2);
+  margin: 1.2em 0 0.4em 0;
+}
+h4 {
+  font-size: 0.97rem;
+  color: var(--accent3);
+  margin: 0.9em 0 0.3em 0;
+}
+
+/* ── Sections ── */
+section {
+  page-break-inside: avoid;
+  margin-bottom: 1.4em;
+}
+.page-break { page-break-before: always; }
+
+/* ── Tables ── */
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.6em 0 1em 0;
+  font-size: 0.92rem;
+}
+th, td {
+  border: 1px solid var(--border);
+  padding: 6px 10px;
+  text-align: left;
+  vertical-align: top;
+}
+th {
+  background: var(--bg-accent);
+  font-weight: 600;
+  color: var(--accent);
+}
+tr:nth-child(even) td { background: var(--bg-light); }
+
+/* ── Lists ── */
+ul, ol { margin: 0.4em 0 0.8em 1.6em; }
+li { margin-bottom: 0.25em; }
+
+/* ── Callout boxes ── */
+.callout {
+  background: var(--bg-accent);
+  border-left: 4px solid var(--accent);
+  padding: 10px 14px;
+  margin: 0.8em 0;
+  font-size: 0.93rem;
+}
+.callout.warn {
+  border-left-color: var(--accent3);
+  background: #fdf5f2;
+}
+.callout.metric {
+  border-left-color: var(--accent2);
+  background: #f0faf6;
+}
+
+/* ── Architecture diagram (pure CSS) ── */
+.arch-diagram {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 1em auto;
+  max-width: 680px;
+  font-size: 0.85rem;
+}
+.arch-row {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.arch-box {
+  border: 2px solid var(--accent);
+  border-radius: 6px;
+  padding: 8px 14px;
+  text-align: center;
+  min-width: 120px;
+  background: var(--bg);
+  font-weight: 600;
+  color: var(--accent);
+}
+.arch-box.ingest { border-color: #2980b9; color: #2980b9; }
+.arch-box.process { border-color: #8e44ad; color: #8e44ad; }
+.arch-box.store   { border-color: #27ae60; color: #27ae60; }
+.arch-box.serve   { border-color: #d35400; color: #d35400; }
+.arch-box.monitor { border-color: #c0392b; color: #c0392b; }
+.arch-arrow {
+  text-align: center;
+  font-size: 1.3rem;
+  color: #999;
+  line-height: 1;
+  padding: 2px 0;
+}
+
+/* ── Footer ── */
+.footer-note {
+  margin-top: 3em;
+  padding: 12px 16px;
+  border-top: 2px solid var(--border);
+  font-size: 0.82rem;
+  color: #777;
+  text-align: center;
+}
+
+/* ── Print ── */
+@media print {
+  body { padding: 0; }
+  .cover { min-height: 90vh; }
+}
+</style>
+</head>
+<body>
+
+<!-- ════════════════════════════════════════════════════════════ -->
+<!-- 1. COVER                                                     -->
+<!-- ════════════════════════════════════════════════════════════ -->
+<div class="cover">
+  <h1>TelemetryLake + FeatureServe</h1>
+  <p class="subtitle">
+    Production-shaped Data Engineering &amp; MLOps Portfolio Project —
+    Implementation Plan
+  </p>
+  <div class="meta">
+    <p><strong>Date:</strong> 2026-12-16</p>
+    <p><strong>Author:</strong> Aryan Rajendra Potdar</p>
+    <p><strong>Version:</strong> 1.0 — Planning Baseline</p>
+    <p><strong>Status:</strong> Pre-implementation</p>
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════════════════════════ -->
+<!-- 2. EXECUTIVE SUMMARY                                            -->
+<!-- ════════════════════════════════════════════════════════════ -->
+<h2>1 · Executive Summary</h2>
+<section>
+<p>
+  <strong>TelemetryLake + FeatureServe</strong> is a portfolio project that exercises the
+  full modern data-platform lifecycle: telemetry ingestion, lakehouse storage,
+  orchestration, data-quality enforcement, feature engineering, model training,
+  model serving, monitoring, CI/CD, and failure recovery.
+</p>
+<p>
+  The project uses the publicly available NASA Li-ion battery dataset combined with
+  simulated multi-device telemetry (with deliberate anomaly and outage injection) to
+  create a realistic workload that stresses every layer of the stack.
+</p>
+<p>
+  Key design choices:
+</p>
+<ul>
+  <li><strong>Streaming + batch</strong> — MQTT simulator → Redpanda/Kafka → Spark Structured Streaming (real-time) and batch backfill.</li>
+  <li><strong>Lakehouse</strong> — MinIO/S3 with Parquet and an Iceberg-compatible table design; local Parquet fallback for constrained environments.</li>
+  <li><strong>Orchestration</strong> — Apache Airflow DAGs covering ingestion, quality gates, feature materialisation, training, and deployment.</li>
+  <li><strong>Data quality</strong> — Great Expectations suites gate every pipeline stage.</li>
+  <li><strong>Feature store</strong> — Feast with PostgreSQL online store (SQLite/local fallback).</li>
+  <li><strong>Models</strong> — LightGBM baseline and PyTorch temporal model, tracked in MLflow.</li>
+  <li><strong>Serving</strong> — FastAPI with SQLAlchemy, Alembic migrations, Pydantic schemas.</li>
+  <li><strong>Monitoring</strong> — Prometheus metrics, Grafana dashboards, Locust load/failure tests.</li>
+  <li><strong>CI</strong> — GitHub Actions (local machine lacks Docker and has limited RAM).</li>
+  <li><strong>Cloud deployment</strong> deferred until core integration tests pass.</li>
+</ul>
+<p>
+  The project is designed to demonstrate to hiring managers and engineering leads that
+  the author can operate across the data-engineering / MLOps boundary with production
+  discipline.
+</p>
+</section>
+
+<!-- ════════════════════════════════════════════════════════════ -->
+<!-- 3. TARGET SKILLS & ROLE ALIGNMENT                               -->
+<!-- ════════════════════════════════════════════════════════════ -->
+<h2>2 · Target Skills &amp; Job-Role Alignment</h2>
+<section>
+<table>
+  <thead>
+    <tr><th>Skill Domain</th><th>Project Component</th><th>Target Roles</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Streaming ingestion</td><td>MQTT simulator → Redpanda/Kafka</td><td>Data Engineer, Platform Engineer</td></tr>
+    <tr><td>Batch processing</td><td>Spark batch backfill</td><td>Data Engineer</td></tr>
+    <tr><td>Lakehouse design</td><td>MinIO/S3 + Parquet + Iceberg</td><td>Data Engineer, Data Architect</td></tr>
+    <tr><td>Orchestration</td><td>Airflow DAGs</td><td>Data Engineer, MLOps Engineer</td></tr>
+    <tr><td>Data quality</td><td>Great Expectations</td><td>Data Engineer, Analytics Engineer</td></tr>
+    <tr><td>Dataset versioning</td><td>DVC snapshots &amp; lineage</td><td>MLOps Engineer</td></tr>
+    <tr><td>Feature engineering</td><td>Feast feature store</td><td>MLOps Engineer, ML Engineer</td></tr>
+    <tr><td>Model training</td><td>LightGBM + PyTorch + MLflow</td><td>ML Engineer, MLOps Engineer</td></tr>
+    <tr><td>Model serving</td><td>FastAPI + SQLAlchemy + Alembic</td><td>ML Engineer, Backend Engineer</td></tr>
+    <tr><td>Monitoring &amp; observability</td><td>Prometheus + Grafana</td><td>SRE, MLOps Engineer</td></tr>
+    <tr><td>Load &amp; failure testing</td><td>Locust + chaos injection</td><td>SRE, Platform Engineer</td></tr>
+    <tr><td>CI/CD</td><td>GitHub Actions</td><td>All roles above</td></tr>
+  </tbody>
+</table>
+</section>
+
+<!-- ════════════════════════════════════════════════════════════ -->
+<!-- 4. ARCHITECTURE OVERVIEW                                         -->
+<!-- ════════════════════════════════════════════════════════════ -->
+<h2>3 · Architecture Overview &amp; Data-Flow Diagram</h2>
+<section>
+<h3>Data-Flow Diagram (styled HTML/CSS)</h3>
+<div class="arch-diagram">
+  <div class="arch-row">
+    <div class="arch-box ingest">MQTT Telemetry<br>Simulator</div>
+  </div>
+  <div class="arch-arrow">▼</div>
+  <div class="arch-row">
+    <div class="arch-box ingest">Redpanda / Kafka<br>(Streaming Bus)</div>
+  </div>
+  <div class="arch-arrow">▼</div>
+  <div class="arch-row">
+    <div class="arch-box process">Spark Structured<br>Streaming</div>
+    <div class="arch-box process">Spark Batch<br>Backfill</div>
+  </div>
+  <div class="arch-arrow">▼</div>
+  <div class="arch-row">
+    <div class="arch-box store">MinIO / S3<br>Parquet + Iceberg</div>
+  </div>
+  <div class="arch-arrow">▼</div>
+  <div class="arch-row">
+    <div class="arch-box store">Great Expectations<br>Data-Quality Gates</div>
+  </div>
+  <div class="arch-arrow">▼</div>
+  <div class="arch-row">
+    <div class="arch-box store">DVC Dataset<br>Snapshots</div>
+  </div>
+  <div class="arch-arrow">▼</div>
+  <div class="arch-row">
+    <div class="arch-box serve">Feast Feature Store<br>(PostgreSQL / SQLite)</div>
+  </div>
+  <div class="arch-arrow">▼</div>
+  <div class="arch-row">
+    <div class="arch-box serve">Model Training<br>LightGBM · PyTorch · MLflow</div>
+  </div>
+  <div class="arch-arrow">▼</div>
+  <div class="arch-row">
+    <div class="arch-box serve">FastAPI<br>Serving API</div>
+  </div>
+  <div class="arch-arrow">▼</div>
+  <div class="arch-row">
+    <div class="arch-box monitor">Prometheus + Grafana<br>Monitoring</div>
+    <div class="arch-box monitor">Locust<br>Load / Failure Tests</div>
+  </div>
+</div>
+
+<h3>Component Notes</h3>
+<ul>
+  <li><strong>MQTT Simulator</strong> — publishes battery telemetry at configurable rates; injects anomalies (voltage spikes, temperature excursions) and outages (device silence windows).</li>
+  <li><strong>Redpanda/Kafka</strong> — single-topic-per-device-type design; configurable partition count.</li>
+  <li><strong>Spark</strong> — Structured Streaming for real-time; identical transformation logic reused in batch backfill via shared transformation library.</li>
+  <li><strong>MinIO/S3</strong> — partitioned Parquet layout; Iceberg metadata layer for schema evolution and time-travel queries.</li>
+  <li><strong>Great Expectations</strong> — expectation suites per table; Airflow SLA miss triggers alert.</li>
+  <li><strong>DVC</strong> — tracks dataset versions, model artifacts, and pipeline parameters.</li>
+  <li><strong>Feast</strong> — offline store backed by Parquet; online store PostgreSQL (SQLite fallback).</li>
+  <li><strong>MLflow</strong> — experiment tracking, model registry, model serving handoff.</li>
+  <li><strong>FastAPI</strong> — Pydantic request/response validation; SQLAlchemy ORM; Alembic migrations.</li>
+  <li><strong>Prometheus/Grafana</strong> — custom metrics exporter on FastAPI; Grafana dashboard JSON committed to repo.</li>
+</ul>
+</section>
+
+<!-- ════════════════════════════════════════════════════════════ -->
+<!-- 5. REPOSITORY STRUCTURE                                           -->
+<!-- ════════════════════════════════════════════════════════════ -->
+<h2 class="page-break">4 · Repository Structure</h2>
+<section>
+<pre style="background:var(--bg-light);padding:14px;border:1px solid var(--border);border-radius:4px;font-size:0.88rem;overflow-x:auto;line-height:1.5;">
+telemetrylake-featureserve/
+├── .github/
+│   └── workflows/
+│       ├── ci.yml                  # lint, unit tests, integration tests
+│       └── release.yml             # build, tag, publish
+├── docker-compose.yml              # full local stack
+├── docker-compose.minimal.yml      # constrained-RAM subset
+├── Makefile                        # dev shortcuts
+├── pyproject.toml                  # project metadata, ruff, mypy
+├── dvc.yaml                      # DVC pipeline stages
+├── params.yaml                   # DVC parameters
+│
+├── src/
+│   ├── telemetry_sim/
+│   │   ├── __init__.py
+│   │   ├── mqtt_publisher.py      # MQTT device simulator
+│   │   ├── anomaly_injector.py    # anomaly &amp; outage injection
+│   │   └── config.py
+│   ├── ingestion/
+│   │   ├── __init__.py
+│   │   ├── kafka_consumer.py      # Spark streaming consumer
+│   │   └── batch_backfill.py      # historical backfill
+│   ├── quality/
+│   │   ├── __init__.py
+│   │   ├── suites/                # Great Expectations suites
+│   │   └── validator.py
+│   ├── features/
+│   │   ├── __init__.py
+│   │   ├── definitions.py         # Feast feature definitions
+│   │   └── transforms.py          # shared Spark transformations
+│   ├── models/
+│   │   ├── __init__.py
+│   │   ├── baseline_lgbm.py
+│   │   ├── temporal_pytorch.py
+│   │   └── train.py
+│   ├── serving/
+│   │   ├── __init__.py
+│   │   ├── app.py                 # FastAPI application
+│   │   ├── schemas.py             # Pydantic models
+│   │   ├── db.py                  # SQLAlchemy engine
+│   │   ├── migrations/            # Alembic
+│   │   └── metrics.py             # Prometheus exporter
+│   └── monitoring/
+│       ├── __init__.py
+│       └── grafana_dashboard.json
+│
+├── airflow/
+│   └── dags/
+│       ├── ingestion_dag.py
+│       ├── quality_dag.py
+│       ├── feature_dag.py
+│       └── training_dag.py
+│
+├── tests/
+│   ├── unit/
+│   ├── integration/
+│   ├── feature_parity/
+│   ├── load/                      # Locust files
+│   └── failure_injection/
+│
+├── notebooks/                      # exploratory only
+├── docs/
+│   └── architecture.md
+└── README.md
+</pre>
+</section>
+
+<!-- ════════════════════════════════════════════════════════════ -->
+<!-- 6. DETAILED PHASE PLAN                                           -->
+<!-- ════════════════════════════════════════════════════════════ -->
+<h2 class="page-break">5 · Detailed Phase Plan</h2>
+
+<h3>Phase 0 — Environment &amp; Scaffolding (Days 1–2)</h3>
+<section>
+<table>
+  <thead><tr><th>Deliverable</th><th>Tests</th><th>Exit Criteria</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>Repo initialised; pyproject.toml; ruff/mypy configured; pre-commit hooks; Docker Compose skeleton; GitHub Actions CI skeleton.</td>
+      <td>CI pipeline runs lint + empty test suite green.</td>
+      <td>CI badge green on main branch.</td>
+    </tr>
+  </tbody>
+</table>
+</section>
+
+<h3>Phase 1 — Telemetry Simulation &amp; Ingestion (Days 3–6)</h3>
+<section>
+<table>
+  <thead><tr><th>Deliverable</th><th>Tests</th><th>Exit Criteria</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>MQTT publisher with NASA Li-ion data replay + synthetic multi-device telemetry; anomaly/outage injection module; Redpanda/Kafka topic creation; Spark Structured Streaming consumer writing Parquet to MinIO.</td>
+      <td>Unit tests for anomaly injector (deterministic seed); integration test: publish → consume → Parquet file exists with expected schema.</td>
+      <td>10k messages ingested end-to-end; Parquet schema validated by GE suite.</td>
+    </tr>
+  </tbody>
+</table>
+</section>
+
+<h3>Phase 2 — Lakehouse &amp; Data Quality (Days 7–10)</h3>
+<section>
+<table>
+  <thead><tr><th>Deliverable</th><th>Tests</th><th>Exit Criteria</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>Partitioned Parquet layout; Iceberg-compatible metadata; batch backfill DAG; Great Expectations suites (completeness, range, schema); DVC pipeline stage for raw data snapshot.</td>
+      <td>GE suite pass/fail gates in Airflow; DVC repro test; backfill idempotency test.</td>
+      <td>Backfill produces identical output on re-run; GE gate blocks bad data.</td>
+    </tr>
+  </tbody>
+</table>
+</section>
+
+<h3>Phase 3 — Feature Engineering &amp; Feature Store (Days 11–14)</h3>
+<section>
+<table>
+  <thead><tr><th>Deliverable</th><th>Tests</th><th>Exit Criteria</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>Feast feature definitions; offline store backed by Parquet; online store PostgreSQL (SQLite fallback); feature materialisation DAG; feature parity test harness.</td>
+      <td>Feature parity test: offline vs. online store values match for 1k sample keys; temporal leakage check (no future features in training set).</td>
+      <td>Feature parity test passes; leakage check passes.</td>
+    </tr>
+  </tbody>
+</table>
+</section>
+
+<h3>Phase 4 — Model Training &amp; Experiment Tracking (Days 15–18)</h3>
+<section>
+<table>
+  <thead><tr><th>Deliverable</th><th>Tests</th><th>Exit Criteria</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>LightGBM baseline; PyTorch temporal model (LSTM or temporal conv); MLflow experiment tracking; model registry promotion logic; training DAG.</td>
+      <td>Training reproducibility test (same seed → same metrics); model card generated; MLflow run logged.</td>
+      <td>Baseline RMSE target [measured]; temporal model RMSE target [measured]; both tracked in MLflow.</td>
+    </tr>
+  </tbody>
+</table>
+</section>
+
+<h3>Phase 5 — Model Serving (Days 19–22)</h3>
+<section>
+<table>
+  <thead><tr><th>Deliverable</th><th>Tests</th><th>Exit Criteria</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>FastAPI serving app; Pydantic request/response schemas; SQLAlchemy + Alembic migrations; model loading from MLflow registry; Prometheus metrics exporter.</td>
+      <td>API contract tests; Alembic migration up/down test; response schema validation; /metrics endpoint returns Prometheus format.</td>
+      <td>All API tests pass; migration round-trip clean; p99 latency target [measured].</td>
+    </tr>
+  </tbody>
+</table>
+</section>
+
+<h3>Phase 6 — Monitoring, Load &amp; Failure Testing (Days 23–26)</h3>
+<section>
+<table>
+  <thead><tr><th>Deliverable</th><th>Tests</th><th>Exit Criteria</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>Prometheus scrape config; Grafana dashboard JSON; Locust load-test scripts; failure-injection test suite (broker outage, device silence, schema drift).</td>
+      <td>Load test at target RPS [measured]; failure-injection tests verify graceful degradation and recovery.</td>
+      <td>Dashboard renders; load test sustains target throughput; failure tests pass.</td>
+    </tr>
+  </tbody>
+</table>
+</section>
+
+<h3>Phase 7 — CI Hardening &amp; Documentation (Days 27–30)</h3>
+<section>
+<table>
+  <thead><tr><th>Deliverable</th><th>Tests</th><th>Exit Criteria</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>GitHub Actions full pipeline (lint → unit → integration → feature parity → load smoke); README with architecture diagram; docs/architecture.md; final DVC pipeline run.</td>
+      <td>Full CI pipeline green; DVC reproducible.</td>
+      <td>All acceptance metrics measured and documented; Definition of Done checklist complete.</td>
+    </tr>
+  </tbody>
+</table>
+</section>
+
+<!-- ════════════════════════════════════════════════════════════ -->
+<!-- 7. QWEN-FIRST EXECUTION PROTOCOL                                 -->
+<!-- ════════════════════════════════════════════════════════════ -->
+<h2 class="page-break">6 · Qwen-First Execution Protocol</h2>
+<section>
+<div class="callout">
+  <strong>Principle:</strong> Qwen (the AI assistant) generates all design artefacts, code, tests, and documentation. A deterministic orchestrator script only writes files to disk and runs tests — it never generates content.
+</div>
+
+<h3>Roles</h3>
+<table>
+  <thead><tr><th>Actor</th><th>Responsibility</th><th>Constraints</th></tr></thead>
+  <tbody>
+    <tr>
+      <td><strong>Qwen</strong></td>
+      <td>Generate all source code, tests, configs, docs, DAG definitions, Docker files, CI workflows.</td>
+      <td>Must produce complete, runnable artefacts. No placeholders in final output.</td>
+    </tr>
+    <tr>
+      <td><strong>Orchestrator</strong></td>
+      <td>Write Qwen output to disk; execute test commands; capture exit codes and stderr.</td>
+      <td>Deterministic — no content generation. Maximum two automatic repair attempts per batch.</td>
+    </tr>
+    <tr>
+      <td><strong>Human</strong></td>
+      <td>Review, approve, make architectural decisions at gates.</td>
+      <td>Not in the inner loop of code generation.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3>Failure Relay Protocol</h3>
+<ol>
+  <li>Orchestrator runs test command; captures exit code + last 40 lines of stderr.</li>
+  <li>If exit code ≠ 0: relay compact failure summary to Qwen (≤ 2 KB).</li>
+  <li>Qwen produces a targeted fix (not a full regeneration).</li>
+  <li>Orchestrator applies fix, re-runs test.</li>
+  <li>If still failing after <strong>two automatic repair attempts</strong>: escalate to human with failure summary and Qwen's attempted fixes.</li>
+</ol>
+
+<h3>Compact Failure Relay Format</h3>
+<pre style="background:var(--bg-light);padding:10px;border:1px solid var(--border);font-size:0.85rem;">
+BATCH: [batch-id]
+TEST:  [test-command]
+EXIT:  [exit-code]
+STDERR (tail):
+  [last 40 lines]
+ATTEMPT: [1 or 2]
+</pre>
+</section>
+
+<!-- ════════════════════════════════════════════════════════════ -->
+<!-- 8. IMPLEMENTATION BATCHES                                         -->
+<!-- ════════════════════════════════════════════════════════════ -->
+<h2 class="page-break">7 · Implementation Batches for Qwen</h2>
+<section>
+<table>
+  <thead>
+    <tr><th>Batch</th><th>Scope</th><th>Key Files</th><th>Exit Test</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>B1</strong></td>
+      <td>Project scaffolding: pyproject.toml, ruff, mypy, pre-commit, Makefile, Docker Compose skeleton, GitHub Actions CI skeleton, empty test harness.</td>
+      <td>pyproject.toml, .github/workflows/ci.yml, docker-compose.yml, Makefile, tests/unit/test_scaffold.py</td>
+      <td>CI green; <code>make lint</code> passes.</td>
+    </tr>
+    <tr>
+      <td><strong>B2</strong></td>
+      <td>Telemetry simulator: MQTT publisher, anomaly injector, config; unit tests with deterministic seeds.</td>
+      <td>src/telemetry_sim/*.py, tests/unit/test_simulator.py</td>
+      <td>Unit tests pass; simulated data matches expected schema.</td>
+    </tr>
+    <tr>
+      <td><strong>B3</strong></td>
+      <td>Ingestion layer: Kafka consumer (Spark streaming), batch backfill, topic creation script; integration test with Redpanda in Docker.</td>
+      <td>src/ingestion/*.py, tests/integration/test_ingestion.py, docker-compose.yml (Redpanda service)</td>
+      <td>Integration test: messages flow end-to-end.</td>
+    </tr>
+    <tr>
+      <td><strong>B4</strong></td>
+      <td>Lakehouse storage: MinIO config, Parquet writer, Iceberg metadata layer, DVC pipeline stage; GE suites for raw layer.</td>
+      <td>src/quality/*.py, src/quality/suites/*.py, dvc.yaml, tests/integration/test_storage.py</td>
+      <td>GE gate passes; DVC repro succeeds.</td>
+    </tr>
+    <tr>
+      <td><strong>B5</strong></td>
+      <td>Feature engineering: Feast definitions, offline/online store config, feature transforms, feature parity test, temporal leakage check.</td>
+      <td>src/features/*.py, tests/feature_parity/test_parity.py, tests/feature_parity/test_leakage.py</td>
+      <td>Parity test passes; leakage check passes.</td>
+    </tr>
+    <tr>
+      <td><strong>B6</strong></td>
+      <td>Model training: LightGBM baseline, PyTorch temporal model, MLflow tracking, training script, model card generator.</td>
+      <td>src/models/*.py, tests/unit/test_training.py</td>
+      <td>Training runs; MLflow experiment logged; reproducibility test passes.</td>
+    </tr>
+    <tr>
+      <td><strong>B7</strong></td>
+      <td>Serving API: FastAPI app, Pydantic schemas, SQLAlchemy, Alembic migrations, Prometheus metrics, API contract tests.</td>
+      <td>src/serving/*.py, tests/integration/test_api.py</td>
+      <td>All API tests pass; migration round-trip clean.</td>
+    </tr>
+    <tr>
+      <td><strong>B8</strong></td>
+      <td>Airflow DAGs: ingestion, quality, feature, training DAGs; DAG integrity tests.</td>
+      <td>airflow/dags/*.py, tests/integration/test_dags.py</td>
+      <td>DAG import test passes; no circular dependencies.</td>
+    </tr>
+    <tr>
+      <td><strong>B9</strong></td>
+      <td>Monitoring &amp; load testing: Prometheus config, Grafana dashboard JSON, Locust scripts, failure-injection tests.</td>
+      <td>src/monitoring/*.py, tests/load/locustfile.py, tests/failure_injection/*.py</td>
+      <td>Dashboard renders; load test runs; failure tests pass.</td>
+    </tr>
+    <tr>
+      <td><strong>B10</strong></td>
+      <td>CI hardening &amp; docs: full CI pipeline, README, architecture docs, final DVC run, acceptance metrics measurement.</td>
+      <td>.github/workflows/*.yml, README.md, docs/architecture.md</td>
+      <td>Full CI green; Definition of Done checklist complete.</td>
+    </tr>
+  </tbody>
+</table>
+</section>
+
+<!-- ════════════════════════════════════════════════════════════ -->
+<!-- 9. TEST STRATEGY                                                  -->
+<!-- ════════════════════════════════════════════════════════════ -->
+<h2 class="page-break">8 · Test Strategy</h2>
+<section>
+<table>
+  <thead><tr><th>Test Category</th><th>Scope</th><th>Tooling</th><th>Gate</th></tr></thead>
+  <tbody>
+    <tr>
+      <td><strong>Unit tests</strong></td>
+      <td>Individual functions: anomaly injection, feature transforms, schema validation, model forward pass.</td>
+      <td>pytest; deterministic seeds.</td>
+      <td>100% of public functions covered; CI blocks merge on failure.</td>
+    </tr>
+    <tr>
+      <td><strong>Integration tests</strong></td>
+      <td>Multi-component flows: MQTT → Kafka → Spark → Parquet → Feast → model → API.</td>
+      <td>pytest + Docker Compose services.</td>
+      <td>End-to-end smoke test in CI.</td>
+    </tr>
+    <tr>
+      <td><strong>Feature parity</strong></td>
+      <td>Offline store vs. online store values for identical keys.</td>
+      <td>Custom pytest harness.</td>
+      <td>Zero tolerance for mismatch.</td>
+    </tr>
+    <tr>
+      <td><strong>Temporal leakage</strong></td>
+      <td>Ensure no future information leaks into training features.</td>
+      <td>Custom check: feature timestamps &lt; label timestamps.</td>
+      <td>Zero leakage events.</td>
+    </tr>
+    <tr>
+      <td><strong>Replay / backfill</strong></td>
+      <td>Batch backfill produces identical output on re-run (idempotency).</td>
+      <td>Checksum comparison.</td>
+      <td>Byte-identical output.</td>
+    </tr>
+    <tr>
+      <td><strong>Data quality</strong></td>
+      <td>Great Expectations suites per table.</td>
+      <td>Great Expectations.</td>
+      <td>GE gate blocks pipeline on failure.</td>
+    </tr>
+    <tr>
+      <td><strong>API contract</strong></td>
+      <td>Request/response schema validation; error handling; status codes.</td>
+      <td>pytest + httpx.</td>
+      <td>All contract tests pass.</td>
+    </tr>
+    <tr>
+      <td><strong>Load testing</strong></td>
+      <td>Sustained throughput at target RPS; latency percentiles.</td>
+      <td>Locust.</td>
+      <td>p99 latency target [measured]; throughput target [measured].</td>
+    </tr>
+    <tr>
+      <td><strong>Failure injection</strong></td>
+      <td>Broker outage, device silence, schema drift, malformed messages.</td>
+      <td>Custom chaos scripts.</td>
+      <td>System degrades gracefully; recovery within SLA.</td>
+    </tr>
+  </tbody>
+</table>
+</section>
+
+<!-- ════════════════════════════════════════════════════════════ -->
+<!-- 10. ACCEPTANCE METRICS                                           -->
+<!-- ════════════════════════════════════════════════════════════ -->
+<h2>9 · Acceptance Metrics</h2>
+<section>
+<div class="callout warn">
+  <strong>Important:</strong> All bracketed values below are <em>measurement slots</em>, not completed results. Metrics must be measured on actual runs and never fabricated.
+</div>
+<table>
+  <thead><tr><th>Metric</th><th>Target</th><th>Measured Value</th><th>Measurement Method</th></tr></thead>
+  <tbody>
+    <tr><td>Baseline model RMSE</td><td>≤ [target]</td><td>[measured]</td><td>MLflow run</td></tr>
+    <tr><td>Temporal model RMSE</td><td>≤ [target]</td><td>[measured]</td><td>MLflow run</td></tr>
+    <tr><td>API p99 latency</td><td>≤ [target] ms</td><td>[measured]</td><td>Locust load test</td></tr>
+    <tr><td>Sustained throughput</td><td>≥ [target] RPS</td><td>[measured]</td><td>Locust load test</td></tr>
+    <tr><td>Feature parity mismatches</td><td>0</td><td>[measured]</td><td>Parity test suite</td></tr>
+    <tr><td>Temporal leakage events</td><td>0</td><td>[measured]</td><td>Leakage check</td></tr>
+    <tr><td>Backfill idempotency</td><td>Byte-identical</td><td>[measured]</td><td>Checksum comparison</td></tr>
+    <tr><td>GE suite pass rate</td><td>100%</td><td>[measured]</td><td>GE validation report</td></tr>
+    <tr><td>Failure recovery time</td><td>≤ [target] s</td><td>[measured]</td><td>Failure injection test</td></tr>
+    <tr><td>CI pipeline duration</td><td>≤ [target] min</td><td>[measured]</td><td>GitHub Actions timing</td></tr>
+  </tbody>
+</table>
+</section>
+
+<!-- ════════════════════════════════════════════════════════════ -->
+<!-- 11. TIMELINE                                                     -->
+<!-- ════════════════════════════════════════════════════════════ -->
+<h2 class="page-break">10 · Timeline</h2>
+<section>
+<table>
+  <thead><tr><th>Milestone</th><th>Target</th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td>Code-complete (all phases B1–B10)</td><td>Week 3–4</td><td>Assuming GitHub Actions or equivalent build host available.</td></tr>
+    <tr><td>Fully verified (all tests green, metrics measured)</td><td>Week 6–7</td><td>Includes load testing, failure injection, documentation polish.</td></tr>
+  </tbody>
+</table>
+
+<div class="callout warn">
+  <strong>Why not a 3.5-hour prototype?</strong> A simplified prototype (e.g., a single Jupyter notebook with a train/test split) can be produced in ~3.5 hours, but it would not demonstrate the production-shaped skills this project targets: streaming ingestion, lakehouse design, orchestration, data quality gates, feature store parity, model serving with migrations, monitoring, load testing, and failure recovery. The 6–7 week timeline is the minimum credible scope for a portfolio piece that hiring managers in data engineering and MLOps would recognise as production-representative.
+</div>
+</section>
+
+<!-- ════════════════════════════════════════════════════════════ -->
+<!-- 12. USER DEPENDENCIES & DECISION GATES                          -->
+<!-- ════════════════════════════════════════════════════════════ -->
+<h2>11 · User Dependencies &amp; Decision Gates</h2>
+<section>
+<table>
+  <thead><tr><th>Gate</th><th>Decision Required</th><th>Default if No Response</th><th>Blocking?</th></tr></thead>
+  <tbody>
+    <tr><td>G1</td><td>Confirm GitHub Actions as CI host (vs. self-hosted runner).</td><td>GitHub Actions.</td><td>Yes — blocks B1.</td></tr>
+    <tr><td>G2</td><td>Confirm MinIO vs. AWS S3 for object storage.</td><td>MinIO (local).</td><td>No — can switch later.</td></tr>
+    <tr><td>G3</td><td>Confirm PostgreSQL for Feast online store vs. SQLite fallback.</td><td>PostgreSQL in Docker; SQLite fallback.</td><td>No.</td></tr>
+    <tr><td>G4</td><td>Confirm PyTorch temporal model architecture (LSTM vs. temporal conv vs. transformer).</td><td>LSTM baseline; temporal conv as stretch.</td><td>No — blocks B6 only.</td></tr>
+    <tr><td>G5</td><td>Confirm cloud deployment target (AWS, GCP, Azure) for post-integration phase.</td><td>Deferred.</td><td>No — deferred by design.</td></tr>
+    <tr><td>G6</td><td>Confirm anomaly injection parameters (rates, types).</td><td>Qwen proposes; human approves.</td><td>No.</td></tr>
+  </tbody>
+</table>
+</section>
+
+<!-- ════════════════════════════════════════════════════════════ -->
+<!-- 13. RISKS & MITIGATIONS                                          -->
+<!-- ════════════════════════════════════════════════════════════ -->
+<h2>12 · Risks &amp; Mitigations</h2>
+<section>
+<table>
+  <thead><tr><th>#</th><th>Risk</th><th>Likelihood</th><th>Impact</th><th>Mitigation</th></tr></thead>
+  <tbody>
+    <tr><td>R1</td><td>Local machine RAM insufficient for Spark + Kafka + MinIO simultaneously.</td><td>High</td><td>High</td><td>Use GitHub Actions for integration tests; local dev uses minimal Docker Compose subset; Spark local mode with reduced executor memory.</td></tr>
+    <tr><td>R2</td><td>Iceberg compatibility layer adds complexity without clear benefit at portfolio scale.</td><td>Medium</td><td>Medium</td><td>Implement as optional layer; document trade-offs; fall back to partitioned Parquet with Hive-style partitions.</td></tr>
+    <tr><td>R3</td><td>Feast adds dependency complexity; may not justify itself for a single-project scope.</td><td>Medium</td><td>Low</td><td>Include Feast for portfolio signal; document that production teams may use Tecton or custom solutions.</td></tr>
+    <tr><td>R4</td><td>PyTorch temporal model training is slow on CPU-only CI.</td><td>High</td><td>Medium</td><td>Use small model config for CI; full training on local GPU or cloud; cache MLflow artifacts via DVC.</td></tr>
+    <tr><td>R5</td><td>Scope creep — project grows beyond 7 weeks.</td><td>Medium</td><td>High</td><td>Strict batch boundaries; Definition of Done checklist; defer cloud deployment and advanced features to v2.</td></tr>
+    <tr><td>R6</td><td>GitHub Actions free-tier minutes exhausted.</td><td>Low</td><td>Medium</td><td>Optimise CI with caching; use self-hosted runner if needed; keep test matrix minimal.</td></tr>
+    <tr><td>R7</td><td>NASA dataset licensing or availability changes.</td><td>Low</td><td>Medium</td><td>Dataset is public domain (NASA open data); snapshot via DVC for reproducibility.</td></tr>
+  </tbody>
+</table>
+</section>
+
+<!-- ════════════════════════════════════════════════════════════ -->
+<!-- 14. DEFINITION OF DONE                                            -->
+<!-- ════════════════════════════════════════════════════════════ -->
+<h2>13 · Definition of Done</h2>
+<section>
+<ol>
+  <li>All 10 implementation batches (B1–B10) complete with passing tests.</li>
+  <li>GitHub Actions CI pipeline runs full test suite green on <code>main</code>.</li>
+  <li>Great Expectations data-quality gates block bad data in all pipeline stages.</li>
+  <li>Feature parity test passes (offline vs. online store: zero mismatches).</li>
+  <li>Temporal leakage check passes (zero future-feature leaks).</li>
+  <li>Batch backfill idempotency verified (byte-identical output on re-run).</li>
+  <li>Model training reproducible (same seed → same metrics, tracked in MLflow).</li>
+  <li>API contract tests pass; Alembic migration round-trip clean.</li>
+  <li>Locust load test sustains target throughput [measured]; p99 latency within target [measured].</li>
+  <li>Failure-injection tests pass (graceful degradation and recovery).</li>
+  <li>Prometheus metrics scraped; Grafana dashboard renders.</li>
+  <li>DVC pipeline reproducible from raw data to trained model.</li>
+  <li>README.md includes architecture diagram, setup instructions, and measured acceptance metrics.</li>
+  <li>docs/architecture.md provides detailed component documentation.</li>
+  <li>All acceptance metrics measured and documented — none fabricated.</li>
+</ol>
+</section>
+
+<!-- ════════════════════════════════════════════════════════════ -->
+<!-- 15. RECOMMENDED IMMEDIATE NEXT ACTIONS                           -->
+<!-- ════════════════════════════════════════════════════════════ -->
+<h2>14 · Recommended Immediate Next Actions</h2>
+<section>
+<ol>
+  <li><strong>Confirm decision gate G1</strong> (GitHub Actions as CI host) — this unblocks Batch B1.</li>
+  <li><strong>Initialise the repository</strong> — create <code>telemetrylake-featureserve</code> on GitHub; push initial scaffold (pyproject.toml, .gitignore, README stub).</li>
+  <li><strong>Execute Batch B1</strong> — Qwen generates project scaffolding; orchestrator writes files; CI pipeline runs lint + empty test suite.</li>
+  <li><strong>Execute Batch B2</strong> — Qwen generates telemetry simulator; unit tests validate anomaly injection.</li>
+  <li><strong>Set up GitHub Actions CI</strong> — configure workflow with caching for Python dependencies; verify green build.</li>
+  <li><strong>Download and snapshot NASA Li-ion dataset</strong> — commit via DVC for reproducibility.</li>
+  <li><strong>Proceed through batches B3–B10</strong> in sequence, with orchestrator running tests after each batch and relaying failures per the failure relay protocol.</li>
+  <li><strong>Weekly review</strong> — human reviews progress against timeline; adjusts scope if needed.</li>
+</ol>
+</section>
+
+<!-- ════════════════════════════════════════════════════════════ -->
+<!-- FOOTER                                                            -->
+<!-- ════════════════════════════════════════════════════════════ -->
+<div class="footer-note">
+  <strong>Note:</strong> All bracketed metrics (e.g., [target], [measured]) in this document are measurement slots, not completed results. These values must be populated by actual test runs and must never be fabricated. This document serves as the planning baseline; it will be updated as metrics are measured and architectural decisions are finalised.
+</div>
+
+</body>
+</html>

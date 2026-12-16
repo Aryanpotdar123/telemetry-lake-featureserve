@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.venv/
+
+# Generated artifacts — regenerate via docs/demo.sh or the stage CLIs
+data/
+runs/
+*.db
+*.jsonl
+
+# Tooling
+.pytest_cache/
+.ruff_cache/
