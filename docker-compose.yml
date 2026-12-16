@@ -10,7 +10,7 @@ services:
       - --kafka-addr
       - PLAINTEXT://0.0.0.0:9092
       - --advertise-kafka-addr
-      - PLAINTEXT://host.docker.internal:9092
+      - PLAINTEXT://localhost:9092
       - --overprovisioned
       - --smp
       - "1"
