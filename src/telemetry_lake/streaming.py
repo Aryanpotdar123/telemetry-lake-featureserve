@@ -173,29 +173,33 @@ class StreamConsumer:
                         raw_value = msg.value
                         if raw_value is None:
                             quarantined += 1
-                            sink.quarantine_line(raw_value, source="stream")
+                            sink.quarantine_line(
+                                "", "null message value", "stream",
+                            )
                             continue
                         try:
                             if isinstance(raw_value, bytes):
-                                record_dict = json.loads(raw_value.decode("utf-8"))
+                                raw_str = raw_value.decode("utf-8")
                             else:
-                                record_dict = json.loads(raw_value)
-                        except (json.JSONDecodeError, UnicodeDecodeError):
+                                raw_str = str(raw_value)
+                        except UnicodeDecodeError:
+                            raw_str = raw_value.decode("utf-8", errors="replace") if isinstance(raw_value, bytes) else str(raw_value)
+                        try:
+                            record_dict = json.loads(raw_str)
+                        except (json.JSONDecodeError, ValueError):
                             quarantined += 1
                             sink.quarantine_line(
-                                raw_value.decode("utf-8", errors="replace") if isinstance(raw_value, bytes) else str(raw_value),
-                                source="stream",
+                                raw_str, "json_decode_error", "stream",
                             )
                             continue
                         try:
                             TelemetryRecord.from_dict(record_dict)
                             batch.append(record_dict)
                             consumed_ok += 1
-                        except Exception:
+                        except Exception as exc:
                             quarantined += 1
                             sink.quarantine_line(
-                                json.dumps(record_dict) if isinstance(record_dict, dict) else str(record_dict),
-                                source="stream",
+                                raw_str, str(exc), "stream",
                             )
                         if len(batch) >= 500:
                             written, dupes = sink.write_batch(batch, source="stream")
